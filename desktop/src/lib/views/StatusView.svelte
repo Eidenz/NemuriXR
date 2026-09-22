@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { app, setSleepPhase } from "$lib/state.svelte";
+  import { app, save, setSleepPhase } from "$lib/state.svelte";
   import GlassCard from "$lib/components/GlassCard.svelte";
+  import ProfileIcon from "$lib/components/ProfileIcon.svelte";
+  import { activeProfile, applyProfile } from "$lib/profiles";
 
   const phase = $derived(app.state?.sleep_phase ?? "awake");
   const players = $derived(app.state?.player_count ?? 0);
@@ -11,6 +13,14 @@
   // The big card turns sleep on (from awake or prepare); only an active sleep
   // toggles back to awake.
   const toggleCard = () => setSleepPhase(phase === "sleep" ? "awake" : "sleep");
+
+  const profiles = $derived(app.config?.profiles ?? []);
+  const active = $derived(app.config ? activeProfile(app.config) : -1);
+  function pick(i: number) {
+    if (!app.config || i === active) return;
+    applyProfile(app.config, i);
+    save();
+  }
 </script>
 
 <div class="view">
@@ -30,6 +40,18 @@
     </svg>
     Prepare to sleep
   </button>
+
+  {#if profiles.length}
+    <div class="tonight glass">
+      <span class="tl">{active >= 0 ? "Tonight" : "Custom"}<small>profile</small></span>
+      {#each profiles as p, i (i)}
+        <button class="pchip state-layer" class:on={i === active} onclick={() => pick(i)}>
+          <ProfileIcon icon={p.icon} size={16} />
+          {p.name}
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="grid">
     <GlassCard title="VRChat">
@@ -114,6 +136,50 @@
   .prep.on {
     background: hsl(212 55% 45% / 0.55);
     color: #fff;
+  }
+  .tonight {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 18px;
+    border-radius: var(--radius-m);
+  }
+  .tl {
+    display: flex;
+    flex-direction: column;
+    margin-right: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: hsl(var(--muted-foreground));
+    line-height: 1.2;
+  }
+  .tl small {
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    opacity: 0.7;
+  }
+  .pchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px 0 12px;
+    border-radius: var(--radius-pill);
+    background: hsl(var(--glass-bg) / 0.55);
+    border: 1px solid hsl(var(--glass-border) / 0.08);
+    color: hsl(var(--foreground));
+    font-size: 13.5px;
+    font-weight: 600;
+    transition: background 0.15s var(--ease), color 0.15s var(--ease);
+  }
+  .pchip.on {
+    background: hsl(var(--primary));
+    border-color: transparent;
+    color: hsl(var(--primary-foreground));
   }
   .grid {
     display: grid;

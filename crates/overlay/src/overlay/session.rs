@@ -32,6 +32,9 @@ pub struct Xr {
     pub space: xr::Space,      // LOCAL — panels live here
     pub view_space: xr::Space, // VIEW — the head pose
     pub blend_mode: xr::EnvironmentBlendMode,
+    /// The runtime has XR_KHR_composition_layer_cylinder: the dashboard's panels
+    /// are submitted as segments of one cylinder wrapped around the viewer.
+    pub curved: bool,
 }
 
 /// Vulkan device + the bits panels render with.
@@ -59,9 +62,12 @@ pub fn init(app_name: &str) -> Result<(Xr, Gpu)> {
     if !available.extx_overlay {
         bail!("runtime is missing XR_EXTX_overlay (is this Monado?)");
     }
+    // NEMURI_FLAT forces flat quads (debugging / comparison).
+    let curved = available.khr_composition_layer_cylinder && std::env::var("NEMURI_FLAT").is_err();
     let mut exts = xr::ExtensionSet::default();
     exts.khr_vulkan_enable2 = true;
     exts.extx_overlay = true;
+    exts.khr_composition_layer_cylinder = curved;
     let xr_instance = entry.create_instance(
         &xr::ApplicationInfo {
             api_version: xr::Version::new(1, 0, 32),
@@ -156,7 +162,7 @@ pub fn init(app_name: &str) -> Result<(Xr, Gpu)> {
     let preferred = [vk::Format::B8G8R8A8_SRGB, vk::Format::R8G8B8A8_SRGB, vk::Format::B8G8R8A8_UNORM, vk::Format::R8G8B8A8_UNORM];
     let format = preferred.into_iter().find(|w| formats.iter().any(|f| (*f as i64) == (w.as_raw() as i64))).unwrap_or(vk::Format::B8G8R8A8_SRGB);
     let srgb = matches!(format, vk::Format::B8G8R8A8_SRGB | vk::Format::R8G8B8A8_SRGB);
-    log::info!("swapchain format {:?} srgb={}", format, srgb);
+    log::info!("swapchain format {:?} srgb={} curved={}", format, srgb, curved);
 
     let color_attachment = vk::AttachmentDescription::default()
         .format(format)
@@ -186,7 +192,7 @@ pub fn init(app_name: &str) -> Result<(Xr, Gpu)> {
         .map_err(|e| anyhow::anyhow!("gpu-allocator init: {e}"))?,
     ));
 
-    let xr = Xr { instance: xr_instance, session, frame_waiter, frame_stream, space, view_space, blend_mode };
+    let xr = Xr { instance: xr_instance, session, frame_waiter, frame_stream, space, view_space, blend_mode, curved };
     let gpu = Gpu { device, queue, queue_family_index, cmd_pool, cmd, fence, allocator, render_pass, format, srgb };
     Ok((xr, gpu))
 }

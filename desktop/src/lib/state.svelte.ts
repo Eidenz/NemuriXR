@@ -28,6 +28,8 @@ export const app = $state<{
   version: string;
   /** A newer release, if one is available. */
   update: UpdateInfo | null;
+  /** A section another view asked to open ({ tab, section }); the page shell consumes it. */
+  navRequest: { tab: string; section?: string } | null;
 }>({
   config: null,
   state: null,
@@ -38,7 +40,13 @@ export const app = $state<{
   beyondStatus: "absent",
   version: "",
   update: null,
+  navRequest: null,
 });
+
+/** Ask the page shell to show a tab (and sub-section) — e.g. a "Save as profile" link. */
+export function goTo(tab: string, section?: string) {
+  app.navRequest = { tab, section };
+}
 
 function persistNames() {
   ls?.setItem(NAMES_KEY, JSON.stringify(app.friendNames));

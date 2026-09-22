@@ -6,12 +6,39 @@ use ash::vk;
 use ash::vk::Handle as _;
 use openxr as xr;
 
-use crate::mathx::{cross, forward, normalize, quat_from_axes, quatf, vec3f};
+use crate::mathx::{cross, forward, normalize, q_mul, qf, quat_from_axes, quat_from_axis_angle, quat_rotate, quatf, vec3f};
 use crate::theme;
 
 use super::session::Gpu;
 
-const PPP: f32 = 1.5; // egui pixels-per-point (UI scale)
+pub const PPP: f32 = 1.5; // egui pixels-per-point (UI scale)
+
+/// An egui context set up the way every panel (and the headless preview) wants
+/// it: icon font, theme, pixel scale, laser-friendly click tolerances.
+pub fn make_context() -> egui::Context {
+    let ctx = egui::Context::default();
+    let mut fonts = egui::FontDefinitions::default();
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    ctx.set_fonts(fonts);
+    theme::apply_style(&ctx);
+    ctx.set_pixels_per_point(PPP);
+    ctx.options_mut(|o| {
+        // A laser wobbles: be generous about what still counts as a click.
+        o.input_options.max_click_dist = 80.0;
+        o.input_options.max_click_duration = 3.0;
+    });
+    ctx
+}
+
+/// The laser's landing spot: a soft halo + dot that tightens while pressed.
+pub fn draw_cursor(ctx: &egui::Context, pos: egui::Pos2, down: bool) {
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("cursor")));
+    let t = ctx.animate_bool_with_time(egui::Id::new("cursor-press"), down, 0.08);
+    let r = 6.0 - 2.0 * t;
+    painter.circle_filled(pos, r + 7.0, theme::alpha(theme::PRIMARY, 0.16 + 0.10 * t));
+    painter.circle_filled(pos, r, egui::Color32::WHITE);
+    painter.circle_stroke(pos, r, egui::Stroke::new(2.0, theme::PRIMARY));
+}
 
 pub struct Panel {
     swapchain: xr::Swapchain<xr::Vulkan>,
@@ -42,16 +69,7 @@ impl Panel {
         let images: Vec<vk::Image> = swapchain.enumerate_images()?.into_iter().map(vk::Image::from_raw).collect();
         let framebuffers = make_framebuffers(&gpu.device, gpu.render_pass, gpu.format, &images, px)?;
 
-        let ctx = egui::Context::default();
-        let mut fonts = egui::FontDefinitions::default();
-        egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-        ctx.set_fonts(fonts);
-        theme::apply_style(&ctx);
-        ctx.set_pixels_per_point(PPP);
-        ctx.options_mut(|o| {
-            o.input_options.max_click_dist = 80.0;
-            o.input_options.max_click_duration = 3.0;
-        });
+        let ctx = make_context();
 
         let renderer = egui_ash_renderer::Renderer::with_gpu_allocator(
             gpu.allocator.clone(),
@@ -64,18 +82,33 @@ impl Panel {
         Ok(Self { swapchain, framebuffers, ctx, renderer, px, size_m, pose, prev_pos: None, prev_down: false })
     }
 
+    /// This panel's egui context (per-frame UI state lives in it).
+    pub fn ctx(&self) -> &egui::Context {
+        &self.ctx
+    }
+
     /// Upload a texture into this panel's egui context (e.g. an avatar thumbnail).
     pub fn load_texture(&self, name: &str, image: egui::ColorImage) -> egui::TextureHandle {
         self.ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
     }
 
+    /// egui applies the pixel scale on its first pass (that frame lays out on a
+    /// default 10000-point screen) and ships the font atlas with it: render one
+    /// empty frame up front, so a card's first visible frame isn't off-panel or
+    /// textless. For panels that pop up on their own (toasts, countdown, alarm).
+    pub fn warm_up(&mut self, gpu: &Gpu) -> Result<()> {
+        self.render(gpu, true, None, 0.0, |_| {})
+    }
+
     /// Run egui for one frame and render it into the swapchain. `pointer` is the
-    /// controller hit in normalised (u, v, pressed) coordinates, if any.
+    /// controller hit in normalised (u, v, pressed) coordinates, if any; `time`
+    /// is a monotonic clock in seconds — egui's animations run off it.
     pub fn render(
         &mut self,
         gpu: &Gpu,
         alpha_mode: bool,
         pointer: Option<(f32, f32, bool)>,
+        time: f64,
         mut build: impl FnMut(&egui::Context),
     ) -> Result<()> {
         let device = &gpu.device;
@@ -106,15 +139,15 @@ impl Panel {
                 egui::pos2(0.0, 0.0),
                 egui::vec2(self.px.0 as f32 / PPP, self.px.1 as f32 / PPP),
             )),
+            // A real, monotonic time enables egui animations + click timing.
+            time: Some(time),
             events,
             ..Default::default()
         };
         let out = self.ctx.run(raw, |ctx| {
             build(ctx);
             if let Some(ps) = pos {
-                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("cursor")));
-                painter.circle_filled(ps, 5.0, theme::PRIMARY);
-                painter.circle_stroke(ps, 5.0, egui::Stroke::new(1.5, egui::Color32::from_black_alpha(150)));
+                draw_cursor(ctx, ps, down);
             }
         });
 
@@ -125,7 +158,7 @@ impl Panel {
 
         let index = self.swapchain.acquire_image()?;
         self.swapchain.wait_image(xr::Duration::INFINITE)?;
-        let clear = if alpha_mode { [0.0, 0.0, 0.0, 0.0] } else { [0.07, 0.07, 0.09, 1.0] };
+        let clear = if alpha_mode { [0.0, 0.0, 0.0, 0.0] } else { [0.06, 0.06, 0.10, 1.0] };
         let cmd = gpu.cmd;
         unsafe {
             device.reset_command_buffer(cmd, vk::CommandBufferResetFlags::empty())?;
@@ -170,6 +203,55 @@ impl Panel {
         }
         q
     }
+}
+
+impl Panel {
+    /// The same panel as a segment of the dashboard cylinder (call only after
+    /// `render`). Needs XR_KHR_composition_layer_cylinder (`Xr::curved`).
+    pub fn cylinder<'a>(&'a self, space: &'a xr::Space, layout: &CylLayout, alpha_mode: bool) -> xr::CompositionLayerCylinderKHR<'a, xr::Vulkan> {
+        let sub = xr::SwapchainSubImage::new().swapchain(&self.swapchain).image_array_index(0).image_rect(xr::Rect2Di {
+            offset: xr::Offset2Di { x: 0, y: 0 },
+            extent: xr::Extent2Di { width: self.px.0 as i32, height: self.px.1 as i32 },
+        });
+        let mut c = xr::CompositionLayerCylinderKHR::new()
+            .space(space)
+            .eye_visibility(xr::EyeVisibility::BOTH)
+            .sub_image(sub)
+            .pose(layout.pose)
+            .radius(layout.radius)
+            .central_angle(layout.central_angle)
+            .aspect_ratio(self.px.0 as f32 / self.px.1 as f32);
+        if alpha_mode {
+            c = c.layer_flags(xr::CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA);
+        }
+        c
+    }
+}
+
+/// A panel's placement on the shared dashboard cylinder. Used by both the layer
+/// build and the hit-test, so they always agree.
+#[derive(Clone, Copy)]
+pub struct CylLayout {
+    pub pose: xr::Posef,
+    pub radius: f32,
+    pub central_angle: f32,
+    pub height: f32,
+}
+
+/// Place a sub-panel on the dashboard cylinder. The axis sits `base_radius` ahead
+/// of `anchor` (at the viewer); `radius` is this panel's surface distance (a touch
+/// less than base to float in front); `yaw` shifts it left/right around the axis;
+/// `y_off` shifts it up/down along the axis. So the rail and the status bar curve
+/// together with the main panel. Same maths as Monadeck's dashboard.
+pub fn cyl_layout(anchor: &xr::Posef, base_radius: f32, radius: f32, yaw: f32, y_off: f32, width_m: f32, height_m: f32) -> CylLayout {
+    let q = qf(&anchor.orientation);
+    let z = quat_rotate(q, [0.0, 0.0, 1.0]); // toward viewer
+    let up = quat_rotate(q, [0.0, 1.0, 0.0]);
+    let axis = [anchor.position.x + z[0] * base_radius, anchor.position.y + z[1] * base_radius, anchor.position.z + z[2] * base_radius];
+    let pos = [axis[0] + up[0] * y_off, axis[1] + up[1] * y_off, axis[2] + up[2] * y_off];
+    let orient = q_mul(quat_from_axis_angle(up, yaw), q);
+    let central_angle = (width_m / radius).min(std::f32::consts::PI * 0.9);
+    CylLayout { pose: xr::Posef { orientation: quatf(orient), position: vec3f(pos) }, radius, central_angle, height: height_m }
 }
 
 fn make_framebuffers(

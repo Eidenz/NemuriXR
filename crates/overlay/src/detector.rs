@@ -16,8 +16,9 @@ const COUNTDOWN: Duration = Duration::from_secs(30);
 
 pub enum Tick {
     Idle,
-    /// Counting down to sleep; seconds remaining (cancelable).
-    Counting(u32),
+    /// Counting down to sleep (cancelable): whole seconds remaining, and the
+    /// fraction of the countdown left (1 → 0) for the ring.
+    Counting { secs: u32, frac: f32 },
     /// Stillness confirmed — go to sleep now.
     Sleep,
 }
@@ -80,7 +81,8 @@ impl Detector {
             self.reset();
             Tick::Sleep
         } else {
-            Tick::Counting((until - now).as_secs() as u32 + 1)
+            let left = until - now;
+            Tick::Counting { secs: left.as_secs() as u32 + 1, frac: left.as_secs_f32() / COUNTDOWN.as_secs_f32() }
         }
     }
 }

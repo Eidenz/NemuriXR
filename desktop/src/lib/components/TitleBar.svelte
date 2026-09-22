@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/state.svelte";
   import WindowControls from "./WindowControls.svelte";
+  import ProfileBadge from "./ProfileBadge.svelte";
 
   interface Tab {
     id: string;
@@ -10,9 +11,8 @@
     active: string;
     tabs: Tab[];
     onChange: (id: string) => void;
-    connected: boolean;
   }
-  let { active, tabs, onChange, connected }: Props = $props();
+  let { active, tabs, onChange }: Props = $props();
 </script>
 
 <header class="bar glass-strong" data-tauri-drag-region>
@@ -36,10 +36,7 @@
   </nav>
 
   <div class="right">
-    <div class="chip">
-      <span class="dot" class:on={connected} class:warn={!connected}></span>
-      {connected ? "VR overlay connected" : "VR overlay offline"}
-    </div>
+    <ProfileBadge />
     <WindowControls />
   </div>
 </header>

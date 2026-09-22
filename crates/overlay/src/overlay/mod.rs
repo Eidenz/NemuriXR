@@ -12,8 +12,8 @@ pub mod panel;
 pub mod session;
 
 #[allow(unused_imports)]
-pub use input::{Input, Interaction, TargetId};
+pub use input::{Hit, Input, Interaction, Target, TargetId};
 pub use laser::Laser;
-pub use panel::{front_pose, posef, Panel};
+pub use panel::{cyl_layout, front_pose, make_context, posef, CylLayout, Panel, PPP};
 #[allow(unused_imports)]
 pub use session::{Gpu, Xr};

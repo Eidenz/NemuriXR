@@ -3,15 +3,17 @@
 // laser onto a set of target panels, click via trigger, grab-to-move via grip
 // squeeze, and detect the SYSTEM double-press that toggles the menu.
 //
-// Generalised from monado-frame: the loop takes a list of `(TargetId, pose,
-// size)` and returns where each panel was pointed at, what to move, and the
-// laser ray to draw.
+// Generalised from monado-frame: the loop takes a list of `Target`s (flat quads
+// or segments of the dashboard cylinder) and returns where each panel was
+// pointed at, what to move, and the laser ray to draw.
 use std::time::Instant;
 
 use anyhow::Result;
 use openxr as xr;
 
-use crate::mathx::{locate_pose, pose_compose, pose_invert, raycast};
+use crate::mathx::{locate_pose, pose_compose, pose_invert, raycast, raycast_cylinder};
+
+use super::panel::CylLayout;
 
 const GRAB_START: f32 = 0.40; // grip FORCE to start grabbing a panel
 const GRAB_RELEASE: f32 = 0.15;
@@ -19,16 +21,47 @@ const GRAB_RELEASE: f32 = 0.15;
 /// Identifies an interactable panel for one frame (caller assigns the ids).
 pub type TargetId = u32;
 
+/// The surface a target is hit-tested against — the same shape it's drawn as.
+#[derive(Clone, Copy)]
+pub enum Hit {
+    Flat { pose: xr::Posef, size: (f32, f32) },
+    Cyl(CylLayout),
+}
+
+impl Hit {
+    fn raycast(&self, aim: &xr::Posef) -> Option<(f32, f32, f32)> {
+        match self {
+            Hit::Flat { pose, size } => raycast(aim, pose, *size),
+            Hit::Cyl(l) => raycast_cylinder(aim, &l.pose, l.radius, l.central_angle, l.height),
+        }
+    }
+}
+
+/// One interactable panel this frame.
+#[derive(Clone, Copy)]
+pub struct Target {
+    pub id: TargetId,
+    pub hit: Hit,
+    /// What gripping this panel moves: `(group, pose)`. Panels laid out from one
+    /// anchor share a group and hand in the anchor's pose, so grabbing any of
+    /// them moves the set. `None` = not movable (head-locked cards).
+    pub grab: Option<(TargetId, xr::Posef)>,
+}
+
 #[derive(Default)]
 pub struct Interaction {
     /// Per-panel pointer hit in normalised (u, v, pressed) coordinates.
     pub pointers: Vec<(TargetId, (f32, f32, bool))>,
     /// The laser ray to draw this frame: (controller aim pose, length).
     pub laser: Option<(xr::Posef, f32)>,
-    /// Panels a grab moved this frame; caller applies the new pose.
+    /// Grab groups moved this frame; caller applies the new (group) pose.
     pub moves: Vec<(TargetId, xr::Posef)>,
     /// True if a controller is interacting with any panel (for input blocking).
     pub pointing_panel: bool,
+    /// The hand whose laser is on a panel (true = left) — where hover ticks go.
+    pub hand_left: Option<bool>,
+    /// A trigger press landed on a panel this frame.
+    pub clicked: bool,
 }
 
 impl Interaction {
@@ -54,7 +87,7 @@ pub struct Input {
     last_press: Option<Instant>,
     btn_active_prev: bool,
     last_active_change: Option<Instant>,
-    // grab state: (target, hand index, controller→panel relative pose)
+    // grab state: (group, hand index, controller→group relative pose)
     grabbed: Option<(TargetId, usize, xr::Posef)>,
     prev_click: [bool; 2],
 }
@@ -179,27 +212,31 @@ impl Input {
         Ok(false)
     }
 
-    /// A short haptic tick on the given hand (ignored if the controller is absent).
+    /// A firm haptic tick on the given hand — a click (ignored if the controller
+    /// is absent).
     pub fn pulse(&self, session: &xr::Session<xr::Vulkan>, hand_left: bool) {
+        self.pulse_with(session, hand_left, 0.5, 28);
+    }
+
+    /// A light tick — the laser moved onto a new control.
+    pub fn pulse_hover(&self, session: &xr::Session<xr::Vulkan>, hand_left: bool) {
+        self.pulse_with(session, hand_left, 0.16, 9);
+    }
+
+    pub fn pulse_with(&self, session: &xr::Session<xr::Vulkan>, hand_left: bool, amplitude: f32, millis: i64) {
         let path = if hand_left { self.left_path } else { self.right_path };
-        let v = xr::HapticVibration::new().amplitude(0.4).frequency(0.0).duration(xr::Duration::from_nanos(25_000_000));
+        let v = xr::HapticVibration::new().amplitude(amplitude).frequency(0.0).duration(xr::Duration::from_nanos(millis * 1_000_000));
         let _ = self.haptic.apply_feedback(session, path, &v);
     }
 
-    /// One frame of pointing/grabbing against `targets` (each `(id, pose, size)`).
-    pub fn process(
-        &mut self,
-        session: &xr::Session<xr::Vulkan>,
-        space: &xr::Space,
-        time: xr::Time,
-        targets: &[(TargetId, xr::Posef, (f32, f32))],
-    ) -> Result<Interaction> {
+    /// One frame of pointing/grabbing against `targets`.
+    pub fn process(&mut self, session: &xr::Session<xr::Vulkan>, space: &xr::Space, time: xr::Time, targets: &[Target]) -> Result<Interaction> {
         let mut out = Interaction::default();
         let hands = [(self.left_path, &self.aim_left), (self.right_path, &self.aim_right)];
 
-        // Continue an active grab (drop it if its panel went away or grip released).
-        if let Some((tgt, hand, rel)) = self.grabbed {
-            if !targets.iter().any(|(t, _, _)| *t == tgt) {
+        // Continue an active grab (drop it if its group went away or grip released).
+        if let Some((group, hand, rel)) = self.grabbed {
+            if !targets.iter().any(|t| t.grab.is_some_and(|(g, _)| g == group)) {
                 self.grabbed = None;
             } else {
                 let (path, aim) = hands[hand];
@@ -207,7 +244,7 @@ impl Input {
                 match locate_pose(aim, space, time) {
                     Some(pose) if held => {
                         out.pointing_panel = true;
-                        out.moves.push((tgt, pose_compose(&pose, &rel)));
+                        out.moves.push((group, pose_compose(&pose, &rel)));
                     }
                     _ => self.grabbed = None,
                 }
@@ -221,29 +258,31 @@ impl Input {
                     continue;
                 };
                 // Nearest target the ray hits.
-                let mut best: Option<(TargetId, f32, (f32, f32))> = None;
-                for (tgt, ppose, psize) in targets {
-                    if let Some((u, v, t)) = raycast(&pose, ppose, *psize) {
+                let mut best: Option<(&Target, f32, (f32, f32))> = None;
+                for tgt in targets {
+                    if let Some((u, v, t)) = tgt.hit.raycast(&pose) {
                         if best.is_none_or(|(_, bt, _)| t < bt) {
-                            best = Some((*tgt, t, (u, v)));
+                            best = Some((tgt, t, (u, v)));
                         }
                     }
                 }
                 if let Some((tgt, t, (u, v))) = best {
                     out.laser = Some((pose, t));
                     out.pointing_panel = true;
+                    out.hand_left = Some(*path == self.left_path);
                     let down = self.select.state(session, *path)?.current_state > 0.5;
                     if down && !self.prev_click[i] {
+                        out.clicked = true;
                         self.pulse(session, *path == self.left_path);
                     }
                     self.prev_click[i] = down;
                     let grip = self.grab.state(session, *path)?.current_state;
-                    if self.grabbed.is_none() && grip > GRAB_START {
-                        let ppose = targets.iter().find(|(t, _, _)| *t == tgt).map(|(_, p, _)| *p).unwrap();
-                        self.grabbed = Some((tgt, i, pose_compose(&pose_invert(&pose), &ppose)));
-                        out.laser = None;
-                    } else {
-                        out.pointers.push((tgt, (u, v, down)));
+                    match tgt.grab {
+                        Some((group, gpose)) if self.grabbed.is_none() && grip > GRAB_START => {
+                            self.grabbed = Some((group, i, pose_compose(&pose_invert(&pose), &gpose)));
+                            out.laser = None;
+                        }
+                        _ => out.pointers.push((tgt.id, (u, v, down))),
                     }
                 } else {
                     self.prev_click[i] = false;
