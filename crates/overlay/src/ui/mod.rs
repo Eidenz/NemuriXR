@@ -1,6 +1,10 @@
-// In-headset UI screens. v1 is a single panel that navigates between screens
-// (like OyasumiVR's quick menu): the home screen with the Sleep Mode toggle,
-// and per-feature screens filled in across milestones.
-pub mod quickmenu;
+// egui screens for the overlay.
+//  - `widgets`   — the shared toolkit (tiles, switches, buttons, ring, …)
+//  - `dashboard` — the summoned dashboard: main pages, nav rail, status bar
+//  - `cards`     — cards that pop up on their own: sleep countdown, wake alarm
+pub mod cards;
+pub mod dashboard;
+pub mod widgets;
 
-pub use quickmenu::{build_alarm, build_countdown, build_menu, build_toast, MenuAction, Screen};
+pub use cards::{build_alarm, build_countdown};
+pub use dashboard::{build_bottom, build_main, build_rail, MenuAction, Page, Snapshot, UiState};

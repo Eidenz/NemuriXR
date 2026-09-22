@@ -24,6 +24,9 @@ egui-phosphor = "0.9"
 egui-ash-renderer = { version = "0.8", features = ["gpu-allocator"] }
 libmonado = { git = "https://github.com/wayvr-org/libmonado-rs.git", rev = "6f66b26930c24a8a2fc57ddcd85704784894c750", version = "1.6.0" }
 
+# PNG output for `--preview` (the headless design check). PNG only — keep it light.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 env_logger = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 libc = "0.2"

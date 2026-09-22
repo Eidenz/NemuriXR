@@ -39,7 +39,7 @@ You set everything up in a desktop app, and reach the toggles you actually want 
 NemuriXR has two parts that share one configuration:
 
 - **Desktop app**: where you set everything up. It runs the automations in the background and sits in the system tray, so the VRChat and OSC features keep working.
-- **In-headset overlay**: a compact quick menu (Sleep Mode, feature toggles, and pose calibration) you open in VR. The desktop app launches it for you when VR starts.
+- **In-headset overlay**: a compact dashboard you open in VR, with a nav rail, a status bar, and pages for Sleep Mode with live status, feature toggles, and sleep detection with pose calibration. The desktop app launches it for you when VR starts.
 
 ## Requirements
 
@@ -70,8 +70,8 @@ This produces a `.rpm`, `.deb`, and `.AppImage` in `desktop/src-tauri/target/rel
 
 1. Launch NemuriXR and set up your phases, brightness, audio, and VRChat options.
 2. *(Optional)* Sign in under **Settings → VRChat Account** to unlock auto-accept and status automations. Your password is never stored, the session token is kept in your system keyring.
-3. Put on your headset; the overlay opens automatically. **Double-tap A** on the right controller to open the quick menu (point + trigger to click, grip to move it).
-4. *(Optional)* For motion-based sleep, turn it on under **Settings → Sleep Detection**, then calibrate in-headset: open the menu → **Calibrate sleep pose**, lie the way you sleep, and capture.
+3. Put on your headset; the overlay opens automatically. **Double-tap A** on the right controller to open the menu (point + trigger to click, grip to move it, double-tap A again or the ✕ in the status bar to close it).
+4. *(Optional)* For motion-based sleep, turn it on under **Settings → Sleep Detection**, then calibrate in-headset: open the menu → the **Sleep detection** page in the left rail → **Capture a pose**, lie the way you sleep, and hold still until the buzz.
 
 NemuriXR shows a banner when a new release is available; the version and a manual check live under **Settings → General**.
 
@@ -95,11 +95,14 @@ cd desktop && pnpm install && pnpm tauri dev
 
 # Overlay on its own (normally the desktop app launches it for you)
 cargo run -p nemurixr-overlay
+
+# Render every overlay panel to PNGs, no GPU or headset needed (design checks)
+cargo run -p nemurixr-overlay -- --preview overlay-preview
 ```
 
 The project is a Rust workspace `crates/core` (shared config, live state, and the IPC protocol) and `crates/overlay` (the OpenXR overlay) alongside `desktop/`, a Tauri v2 + Svelte 5 app that hosts the always-on engine and has a tray. The two halves talk over a Unix socket, with the desktop as the server. Config lives at `~/.config/nemurixr/config.json`.
 
-Overlay environment variables: `NEMURI_OPACITY` (0–1), `NEMURI_NO_ALPHA`, `NEMURI_NO_LASER`.
+Overlay environment variables: `NEMURI_OPACITY` (0–1), `NEMURI_NO_ALPHA`, `NEMURI_NO_LASER`, `NEMURI_FLAT` (flat panels instead of the curved dashboard), `NEMURI_START_OPEN` (open the menu on launch, handy with Monado's simulated headset where there's no controller to double-tap).
 
 ## License
 

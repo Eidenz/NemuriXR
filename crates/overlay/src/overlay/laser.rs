@@ -61,7 +61,8 @@ impl Laser {
                 .image(image)
                 .subresource_range(range);
             device.cmd_pipeline_barrier(cmd, vk::PipelineStageFlags::TOP_OF_PIPE, vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &[], &[], &[to_dst]);
-            let color = vk::ClearColorValue { float32: [0.29, 0.70, 0.82, 1.0] };
+            // The brand iris (theme::PRIMARY), in the swapchain's 0..1 floats.
+            let color = vk::ClearColorValue { float32: [0.66, 0.54, 0.96, 1.0] };
             device.cmd_clear_color_image(cmd, image, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &color, &[range]);
             let to_src = vk::ImageMemoryBarrier::default()
                 .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
@@ -102,6 +103,6 @@ impl Laser {
             .eye_visibility(xr::EyeVisibility::BOTH)
             .sub_image(sub)
             .pose(xr::Posef { orientation: quatf(q), position: vec3f(mid) })
-            .size(xr::Extent2Df { width: 0.006, height: dist })
+            .size(xr::Extent2Df { width: 0.004, height: dist })
     }
 }
