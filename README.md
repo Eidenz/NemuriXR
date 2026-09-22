@@ -8,7 +8,10 @@
 
 Inspired by [OyasumiVR](https://github.com/Raphiiko/Oyasumi). *Nemuri* (眠り) means "sleep".
 
-![NemuriXR](screenshot.png)
+<p>
+  <img src="desktop.png" alt="NemuriXR desktop app — Status tab with tonight's profile" width="57%">
+  <img src="overlay.png" alt="NemuriXR in-headset dashboard" width="41%">
+</p>
 
 > **AI usage:** This project was developed with AI assistance (Anthropic's Claude), under human direction, testing, and review.
 
