@@ -301,6 +301,16 @@ pub fn status_tile(ui: &mut egui::Ui, size: egui::Vec2, glyph: &str, label: &str
     icon_chip(p, chip, glyph, accent.unwrap_or(theme::ON_SURFACE_VAR), if accent.is_some() { 1.0 } else { 0.0 });
     let tx = chip.right() + 12.0;
     let text_w = rect.right() - tx - 12.0;
+    // A third line only fits a tall tile; a compact one folds the detail into
+    // the value line (truncated if long).
+    let compact = rect.height() < 78.0;
+    let merged;
+    let (value, detail) = if compact && !detail.is_empty() {
+        merged = format!("{value}  ·  {detail}");
+        (merged.as_str(), "")
+    } else {
+        (value, detail)
+    };
     let top = rect.center().y - if detail.is_empty() { 20.0 } else { 27.0 };
     p.galley(Pos2::new(tx, top), fit_text(ui, label, 12.0, theme::ON_SURFACE_VAR, text_w), Color32::WHITE);
     let value_fg = if accent.is_some() { Color32::WHITE } else { theme::ON_SURFACE_VAR };
@@ -317,6 +327,31 @@ pub fn chip(ui: &mut egui::Ui, glyph: &str, text: &str) {
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same((rect.height() / 2.0) as u8), theme::SURFACE_CONTAINER_HIGH);
     p.galley(rect.min + egui::vec2(12.0, 7.0), g, Color32::WHITE);
+}
+
+/// A selectable pill with a glyph and a name (the night-profile chips).
+/// `selected` lights it with the accent. Returns the response.
+pub fn choice_chip(ui: &mut egui::Ui, glyph: &str, label: &str, selected: bool, enabled: bool) -> Response {
+    let max_w = 190.0;
+    let g = fit_text(ui, label, 15.0, Color32::WHITE, max_w - 58.0);
+    let size = egui::vec2(g.size().x + 58.0, 44.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    note_hover(ui, &resp);
+    let h = if enabled { hover_t(ui, &resp) } else { 0.0 };
+    let on = ui.ctx().animate_bool_with_time(resp.id.with("on"), selected, 0.16);
+    let dim: f32 = if enabled { 1.0 } else { 0.45 };
+    let p = ui.painter();
+    let radius = CornerRadius::same(22);
+    let fill = theme::mix(theme::mix(theme::SURFACE_CONTAINER_HIGH, theme::HOVER, h), theme::PRIMARY, on);
+    p.rect_filled(rect, radius, theme::alpha(fill, dim));
+    let rim = theme::mix(theme::alpha(Color32::WHITE, 0.06), theme::alpha(theme::PRIMARY, 0.0), on);
+    p.rect_stroke(rect, radius, Stroke::new(1.0, rim), StrokeKind::Inside);
+    let fg = theme::alpha(theme::mix(theme::mix(theme::ON_SURFACE, Color32::WHITE, h), theme::ON_PRIMARY, on), dim);
+    p.text(Pos2::new(rect.left() + 24.0, rect.center().y), Align2::CENTER_CENTER, glyph, FontId::proportional(19.0), fg);
+    let g = fit_text(ui, label, 15.0, fg, max_w - 58.0);
+    p.galley(Pos2::new(rect.left() + 42.0, rect.center().y - g.size().y / 2.0), g, fg);
+    resp
 }
 
 /// A square icon button (rail entries, the status bar's close).

@@ -9,7 +9,7 @@
 //  - the status bar (bottom): engine link, VRChat world, phase, clock, close.
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind};
 use egui_phosphor::regular as icons;
-use nemurixr_core::config::{Config, Sensitivity};
+use nemurixr_core::config::{Config, ProfileIcon, Sensitivity};
 use nemurixr_core::{SleepPhase, State};
 
 use super::widgets::{self as w, Tone};
@@ -30,6 +30,20 @@ pub enum MenuAction {
     CapturePose,
     /// Forget all calibrated sleep poses.
     ClearPoses,
+    /// Copy night profile `i` into the live settings.
+    ApplyProfile(usize),
+}
+
+/// The glyph a profile icon shows as.
+pub fn profile_glyph(icon: ProfileIcon) -> &'static str {
+    match icon {
+        ProfileIcon::House => icons::HOUSE,
+        ProfileIcon::Users => icons::USERS_THREE,
+        ProfileIcon::Star => icons::STAR,
+        ProfileIcon::Heart => icons::HEART,
+        ProfileIcon::Lock => icons::LOCK,
+        ProfileIcon::Moon => icons::MOON,
+    }
 }
 
 /// UI state that outlives a frame.
@@ -163,8 +177,30 @@ fn home(ui: &mut egui::Ui, snap: &Snapshot, cfg: &Config, action: &mut MenuActio
         offline_card(ui);
         return;
     }
+    if !cfg.profiles.is_empty() {
+        tonight_row(ui, cfg, action);
+        ui.add_space(6.0);
+    }
     w::section_label(ui, "Right now");
     status_grid(ui, snap.state, cfg);
+}
+
+/// Tonight's night profile: one chip per profile, the one matching the live
+/// settings lit. A tap copies that profile in.
+fn tonight_row(ui: &mut egui::Ui, cfg: &Config, action: &mut MenuAction) {
+    let active = cfg.active_profile();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(72.0, 44.0), Sense::hover());
+        let label = if active.is_some() { "TONIGHT" } else { "CUSTOM" };
+        ui.painter().text(Pos2::new(rect.left(), rect.center().y - 8.0), Align2::LEFT_CENTER, label, FontId::proportional(12.0), theme::ON_SURFACE_VAR);
+        ui.painter().text(Pos2::new(rect.left(), rect.center().y + 9.0), Align2::LEFT_CENTER, "profile", FontId::proportional(12.0), theme::alpha(theme::ON_SURFACE_VAR, 0.6));
+        for (i, p) in cfg.profiles.iter().enumerate() {
+            if w::choice_chip(ui, profile_glyph(p.icon), &p.name, active == Some(i), true).clicked() && active != Some(i) {
+                *action = MenuAction::ApplyProfile(i);
+            }
+        }
+    });
 }
 
 /// The Sleep Mode hero: a night sky that deepens with the phase. Returns true on
@@ -276,12 +312,15 @@ fn offline_card(ui: &mut egui::Ui) {
 
 fn status_grid(ui: &mut egui::Ui, state: &State, cfg: &Config) {
     let gap = 10.0;
-    let size = egui::vec2((ui.available_width() - gap) / 2.0, 78.0);
+    // Two rows sharing whatever height the page has left (the Tonight row above
+    // may or may not be there).
+    let tile_h = ((ui.available_height() - gap) / 2.0).clamp(62.0, 80.0);
+    let size = egui::vec2((ui.available_width() - gap) / 2.0, tile_h);
 
     let (world, players, world_accent) = match &state.vrchat_world {
         Some(name) => {
             let n = state.player_count;
-            let who = if n <= 1 { "Just you here".to_string() } else { format!("{n} players here") };
+            let who = if n <= 1 { "Just you".to_string() } else { format!("{n} players") };
             (name.clone(), who, Some(theme::DUSK))
         }
         None => ("Not in a world".to_string(), String::new(), None),
@@ -292,18 +331,19 @@ fn status_grid(ui: &mut egui::Ui, state: &State, cfg: &Config) {
         plan.push(format!("Sleep {}", cfg.sleep.sleep_at));
     }
     if cfg.sleep.wake.enabled {
-        plan.push(format!("Wake {}", cfg.sleep.wake_at));
+        // The alarm rides along as a glyph, so the tile reads in one line.
+        let bell = if cfg.sleep.wake.alarm_enabled { format!("  {}", icons::ALARM) } else { String::new() };
+        plan.push(format!("Wake {}{bell}", cfg.sleep.wake_at));
     }
     let scheduled = !plan.is_empty();
     let plan_value = if scheduled { plan.join("  ·  ") } else { "Off".to_string() };
-    let plan_detail = if cfg.sleep.wake.enabled && cfg.sleep.wake.alarm_enabled { "Wake-up alarm on" } else { "" };
 
     let s = &cfg.sleep;
     let (det_value, det_detail) = if s.detection_enabled {
         let poses = match s.detection_poses.len() {
-            0 => "In any posture".to_string(),
-            1 => "In 1 calibrated pose".to_string(),
-            n => format!("In {n} calibrated poses"),
+            0 => "Any posture".to_string(),
+            1 => "1 pose calibrated".to_string(),
+            n => format!("{n} poses calibrated"),
         };
         (format!("After {} min still", s.detection_minutes), poses)
     } else {
@@ -311,15 +351,15 @@ fn status_grid(ui: &mut egui::Ui, state: &State, cfg: &Config) {
     };
 
     let (hmd_value, hmd_detail, hmd_accent) = match &state.brightness_backend {
-        Some(b) if cfg.brightness.enabled => (b.clone(), format!("Dims to {}% asleep", cfg.brightness.on_sleep.brightness), Some(theme::DAY)),
-        Some(b) => (b.clone(), "Brightness automation off".to_string(), None),
+        Some(b) if cfg.brightness.enabled => (b.clone(), format!("{}% asleep", cfg.brightness.on_sleep.brightness), Some(theme::DAY)),
+        Some(b) => (b.clone(), "Not dimming".to_string(), None),
         None => ("No brightness control".to_string(), String::new(), None),
     };
 
     ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
     ui.horizontal(|ui| {
         w::status_tile(ui, size, icons::GLOBE_HEMISPHERE_WEST, "VRChat", &world, &players, world_accent);
-        w::status_tile(ui, size, icons::CLOCK_COUNTDOWN, "Schedule", &plan_value, plan_detail, scheduled.then_some(theme::PRIMARY));
+        w::status_tile(ui, size, icons::CLOCK_COUNTDOWN, "Schedule", &plan_value, "", scheduled.then_some(theme::PRIMARY));
     });
     ui.horizontal(|ui| {
         w::status_tile(ui, size, icons::PERSON_SIMPLE_TAI_CHI, "Sleep detection", &det_value, &det_detail, s.detection_enabled.then_some(theme::PRIMARY));

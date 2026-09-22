@@ -20,8 +20,8 @@ pub const DASH: TargetId = 100;
 /// radius, which puts its axis at the viewer.
 pub const DIST: f32 = 0.8;
 
-pub const MAIN_PX: (u32, u32) = (1040, 860);
-pub const RAIL_PX: (u32, u32) = (132, 860);
+pub const MAIN_PX: (u32, u32) = (1040, 920);
+pub const RAIL_PX: (u32, u32) = (132, 920);
 pub const BOTTOM_PX: (u32, u32) = (1040, 112);
 /// The cards that pop up on their own: pixels, and width in metres.
 pub const COUNTDOWN_PX: (u32, u32) = (760, 360);

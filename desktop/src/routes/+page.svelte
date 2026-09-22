@@ -3,6 +3,7 @@
   import { app, startPolling, stopPolling } from "$lib/state.svelte";
   import Backdrop from "$lib/components/Backdrop.svelte";
   import TitleBar from "$lib/components/TitleBar.svelte";
+  import StatusBar from "$lib/components/StatusBar.svelte";
   import AlarmBanner from "$lib/components/AlarmBanner.svelte";
   import UpdateBanner from "$lib/components/UpdateBanner.svelte";
   import BeyondRuleModal from "$lib/components/BeyondRuleModal.svelte";
@@ -16,6 +17,7 @@
   import StatusAutomations from "$lib/views/vrchat/StatusAutomations.svelte";
   import SleepingPose from "$lib/views/vrchat/SleepingPose.svelte";
   import SafetyNet from "$lib/views/vrchat/SafetyNet.svelte";
+  import Profiles from "$lib/views/vrchat/Profiles.svelte";
   import Account from "$lib/views/settings/Account.svelte";
   import Schedule from "$lib/views/settings/Schedule.svelte";
   import SleepDetection from "$lib/views/settings/SleepDetection.svelte";
@@ -39,6 +41,7 @@
       id: "vrchat",
       label: "VRChat",
       sections: [
+        { id: "profiles", label: "Night Profiles" },
         { id: "join", label: "Join Notifications" },
         { id: "autoaccept", label: "Auto-Accept" },
         { id: "statusauto", label: "Status Automations" },
@@ -70,17 +73,21 @@
 
   onMount(startPolling);
   onDestroy(stopPolling);
+
+  // Views can ask for a section (e.g. "Save as profile" from Auto-Accept).
+  $effect(() => {
+    const r = app.navRequest;
+    if (!r) return;
+    active = r.tab;
+    if (r.section) section[r.tab] = r.section;
+    app.navRequest = null;
+  });
 </script>
 
 <Backdrop />
 <BeyondRuleModal />
 <div class="app">
-  <TitleBar
-    {active}
-    tabs={tabs.map((t) => ({ id: t.id, label: t.label }))}
-    onChange={(id) => (active = id)}
-    connected={app.state?.overlay_running ?? false}
-  />
+  <TitleBar {active} tabs={tabs.map((t) => ({ id: t.id, label: t.label }))} onChange={(id) => (active = id)} />
   <AlarmBanner />
   <UpdateBanner />
   <main class="main">
@@ -96,7 +103,9 @@
         <div class="section">
           {#if active === "vrchat"}
             <VrchatLive />
-            {#if sub === "join"}
+            {#if sub === "profiles"}
+              <Profiles />
+            {:else if sub === "join"}
               <JoinNotifications />
             {:else if sub === "autoaccept"}
               <AutoAccept />
@@ -136,6 +145,7 @@
       </div>
     {/if}
   </main>
+  <StatusBar />
 </div>
 
 <style>

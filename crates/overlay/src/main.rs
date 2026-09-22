@@ -50,6 +50,18 @@ use ui::{build_alarm, build_bottom, build_countdown, build_main, build_rail, Men
 const CALIB_DELAY: Duration = Duration::from_secs(5);
 /// The dashboard fades up over this long when summoned.
 const SUMMON_FADE: f32 = 0.22;
+/// After a sleep-mode tap the dashboard lingers this long (the hero's cross-fade
+/// plays), then fades out over `DISMISS_FADE`.
+const DISMISS_HOLD: Duration = Duration::from_millis(550);
+const DISMISS_FADE: f32 = 0.2;
+/// Toast opacity while winding down / asleep, and how long a change takes.
+const TOAST_DIM_PREPARE: f32 = 0.7;
+const TOAST_DIM_SLEEP: f32 = 0.4;
+const TOAST_DIM_TAU: f32 = 0.8;
+/// The dashboard closes on its own after this long without a laser on it — a
+/// menu left open would otherwise light the room and hold off sleep detection
+/// all night.
+const IDLE_CLOSE: Duration = Duration::from_secs(60);
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -116,6 +128,9 @@ fn run() -> Result<()> {
     // Transient event toasts (auto-accept, status changes…), just under the gaze.
     let mut toast_panel = Panel::new(&gpu, &xr.session, TOAST_PX, card_size(TOAST_PX, TOAST_W), posef([0.0, 0.0, -1.0]))?;
     let mut toasts = Toasts::new();
+    // Toast brightness, eased: full while awake, turned down while sleep mode is
+    // on (a phase change dims a showing card over a second or so).
+    let mut toast_dim = 1.0f32;
 
     // The ringing wake-up alarm card (a big interactive Stop button), kept in
     // front of you whenever the alarm goes off.
@@ -131,8 +146,13 @@ fn run() -> Result<()> {
     let link = EngineLink::spawn();
 
     let started = Instant::now();
+    let mut last_frame = started;
     let mut menu_visible = false;
     let mut summoned_at: Option<Instant> = None;
+    // Set when the dashboard is on its way out: it fades from this instant.
+    let mut dismiss_at: Option<Instant> = None;
+    // The last moment a laser was on the dashboard (idle auto-close).
+    let mut last_pointed = Instant::now();
     // NEMURI_START_OPEN: summon the dashboard as soon as there's a head pose —
     // for looking at it in Monado's simulated HMD + debug window, where there
     // is no controller to double-tap.
@@ -195,6 +215,8 @@ fn run() -> Result<()> {
         let time = frame_state.predicted_display_time;
         let hmd = locate_pose(&xr.view_space, &xr.space, time);
         let now = Instant::now();
+        let frame_dt = now.duration_since(last_frame).as_secs_f32().min(0.1);
+        last_frame = now;
         // egui's clock: monotonic seconds, shared by every panel's animations.
         let ui_time = started.elapsed().as_secs_f64();
 
@@ -241,6 +263,7 @@ fn run() -> Result<()> {
             start_open = false;
             menu_visible = true;
             summoned_at = Some(now);
+            last_pointed = now;
             dash.summon(&h);
         }
         let mut placed = dash.place();
@@ -258,6 +281,8 @@ fn run() -> Result<()> {
                 if menu_visible {
                     ui_state.reset();
                     summoned_at = Some(now);
+                    dismiss_at = None;
+                    last_pointed = now;
                     if let Some(h) = hmd {
                         dash.summon(&h);
                         placed = dash.place();
@@ -269,7 +294,7 @@ fn run() -> Result<()> {
             if alarm_active {
                 targets.push(Target { id: ALARM, hit: Hit::Flat { pose: alarm_panel.pose, size: alarm_panel.size_m }, grab: None });
             }
-            if menu_visible {
+            if menu_visible && dismiss_at.is_none() {
                 targets.extend(dash.targets(&placed, curved));
             }
             if !targets.is_empty() {
@@ -355,8 +380,18 @@ fn run() -> Result<()> {
                 let left = t.saturating_duration_since(now);
                 (left.as_secs() as u32 + u32::from(!left.is_zero()), left.as_secs_f32() / CALIB_DELAY.as_secs_f32())
             });
+            // Idle auto-close: no laser on the dashboard for a while (a grab or a
+            // running pose capture counts as attention).
+            if it.pointers.iter().any(|(t, _)| matches!(*t, MAIN | RAIL | BOTTOM)) || !it.moves.is_empty() || capture_at.is_some() {
+                last_pointed = now;
+            } else if dismiss_at.is_none() && now.duration_since(last_pointed) >= IDLE_CLOSE {
+                dismiss_at = Some(now);
+                log::info!("menu idle — closing");
+            }
+            // The summon fade (1 → 0) and the dismiss fade (0 → 1) share one knob.
             let fade_in = summoned_at.map_or(0.0, |t| (1.0 - t.elapsed().as_secs_f32() / SUMMON_FADE).clamp(0.0, 1.0));
-            let snap = Snapshot { phase, connected, clock: &clock, hour: local.hour(), state: &engine_state, capture, fade_in, alpha: panel_alpha };
+            let fade_out = dismiss_at.map_or(0.0, |t| (now.duration_since(t).as_secs_f32() / DISMISS_FADE).clamp(0.0, 1.0));
+            let snap = Snapshot { phase, connected, clock: &clock, hour: local.hour(), state: &engine_state, capture, fade_in: fade_in.max(fade_out), alpha: panel_alpha };
 
             let mut action = MenuAction::None;
             let mut cfg = link.config();
@@ -371,7 +406,18 @@ fn run() -> Result<()> {
             }
 
             match action {
-                MenuAction::SetPhase(p) => link.set_phase(p, SleepTrigger::Manual),
+                MenuAction::SetPhase(p) => {
+                    link.set_phase(p, SleepTrigger::Manual);
+                    // The job's done: let the hero's cross-fade play, then get out
+                    // of the way, leaving a card that says what's now in effect.
+                    dismiss_at = Some(now + DISMISS_HOLD);
+                    toasts.push(Toast::for_phase(p, &cfg));
+                }
+                MenuAction::ApplyProfile(i) => {
+                    cfg.apply_profile(i);
+                    cfg_changed = true;
+                    input.pulse(&xr.session, it.hand_left.unwrap_or(false));
+                }
                 MenuAction::CapturePose => capture_at = Some(now + CALIB_DELAY),
                 MenuAction::ClearPoses => {
                     cfg.sleep.detection_poses.clear();
@@ -383,7 +429,11 @@ fn run() -> Result<()> {
                 link.set_config(cfg);
             }
             if std::mem::take(&mut ui_state.close_request) {
+                dismiss_at = Some(now);
+            }
+            if dismiss_at.is_some_and(|t| now.duration_since(t).as_secs_f32() >= DISMISS_FADE) {
                 menu_visible = false;
+                dismiss_at = None;
                 input.clear_grab();
                 log::info!("menu hidden");
             }
@@ -416,9 +466,15 @@ fn run() -> Result<()> {
 
         // Event toast: unfolds under the gaze and trails the head.
         let mut toast_ready = false;
+        let dim_target = match phase {
+            SleepPhase::Awake => 1.0,
+            SleepPhase::Prepare => TOAST_DIM_PREPARE,
+            SleepPhase::Sleep => TOAST_DIM_SLEEP,
+        };
+        toast_dim += (dim_target - toast_dim) * (1.0 - (-frame_dt / TOAST_DIM_TAU).exp());
         if let Some((pose, queued)) = toasts.update(now, hmd.as_ref()) {
             toast_panel.pose = pose;
-            toast_panel.render(&gpu, alpha_mode, None, ui_time, |ctx| toasts.draw(ctx, now, queued))?;
+            toast_panel.render(&gpu, alpha_mode, None, ui_time, |ctx| toasts.draw(ctx, now, queued, toast_dim))?;
             toast_ready = true;
         }
 

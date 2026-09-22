@@ -22,6 +22,9 @@ pub struct Config {
     pub osc: OscConfig,
     pub commands: CommandsConfig,
     pub safety_net: SafetyNetConfig,
+    /// Night profiles: named bundles of the social settings (who can join you,
+    /// how your status follows the room, join sounds) to pick from at bedtime.
+    pub profiles: Vec<NightProfile>,
 
     // Never sent over the wire; defaults to the standard path when a config is
     // deserialized (e.g. received over IPC) so `save()` always has a target.
@@ -31,7 +34,7 @@ pub struct Config {
 
 // ---- Sleep mode -----------------------------------------------------------
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SleepConfig {
     /// Enable the time-based schedule.
@@ -69,7 +72,7 @@ pub struct SleepConfig {
 
 /// A gradual wake-up: ramp brightness back up (a "sunrise") and optionally play
 /// an alarm sound at the end. Triggered by the schedule's wake time.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WakeConfig {
     /// Auto-wake at the scheduled wake time. Brightness eases in using the
@@ -84,7 +87,7 @@ pub struct WakeConfig {
 
 /// One calibrated sleep pose: a user label plus the head-local gravity vector
 /// (yaw-invariant) used to recognise the posture.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SleepPose {
     pub name: String,
     pub gravity: [f32; 3],
@@ -124,7 +127,7 @@ pub enum Sensitivity {
 
 // ---- Brightness & fans ----------------------------------------------------
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrightnessConfig {
     /// Apply brightness/fan changes on phase transitions.
@@ -134,7 +137,7 @@ pub struct BrightnessConfig {
     pub on_sleep: BrightnessLevel,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Copy, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrightnessLevel {
     /// 0–100 % panel brightness.
@@ -147,7 +150,7 @@ pub struct BrightnessLevel {
 
 // ---- Commands (run a script/app per phase) --------------------------------
 
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct CommandsConfig {
     /// Run the per-phase commands on phase transitions.
@@ -163,7 +166,7 @@ pub struct CommandsConfig {
 /// Actions that run ONLY when sleep was triggered automatically (by motion
 /// detection) — for when you doze off without setting yourself up. A manual
 /// sleep toggle never triggers these.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SafetyNetConfig {
     pub enabled: bool,
@@ -195,7 +198,7 @@ impl Default for SafetyNetConfig {
 
 // ---- Audio volume ---------------------------------------------------------
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioConfig {
     /// Apply audio changes on phase transitions.
@@ -208,7 +211,7 @@ pub struct AudioConfig {
 /// Per-phase audio settings. The output device is whichever one VRChat is
 /// currently playing to (auto-detected); the default device is used as a
 /// fallback. Same for the microphone (the device VRChat captures from).
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Copy, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioLevel {
     /// Set the output device's volume on this phase.
@@ -223,7 +226,7 @@ pub struct AudioLevel {
 
 // ---- VRChat ---------------------------------------------------------------
 
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct VrchatConfig {
     /// Override the VRChat log directory (empty = auto-detect the Proton prefix).
@@ -237,7 +240,7 @@ pub struct VrchatConfig {
 /// While asleep, send OSC to lie your avatar in the direction you're physically
 /// lying (back/front/left/right), via a preset (GoGo Loco, …) or custom OSC.
 /// Reuses the OSC target (host/port/OSCQuery) from `OscConfig`.
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct SleepingPoseConfig {
     pub enabled: bool,
@@ -261,7 +264,7 @@ pub enum ListMode {
     Blacklist,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoAcceptConfig {
     pub enabled: bool,
@@ -283,7 +286,7 @@ pub struct AutoAcceptConfig {
     pub decline_message_slot: u32,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct JoinNotifyConfig {
     pub enabled: bool,
@@ -308,7 +311,7 @@ pub enum VrcStatus {
     Busy,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StatusConfig {
     pub enabled: bool,
@@ -319,9 +322,119 @@ pub struct StatusConfig {
     pub only_when_sleep: bool,
 }
 
+// ---- Night profiles -------------------------------------------------------
+
+/// The glyph a profile is shown with (the overlay maps it to an icon).
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileIcon {
+    #[default]
+    House,
+    Users,
+    Star,
+    Heart,
+    Lock,
+    Moon,
+}
+
+/// Everything a night profile snapshots: all the settings that could plausibly
+/// change from night to night. Left out on purpose (kept from the live config
+/// when a profile is applied, and ignored when matching): the calibrated sleep
+/// poses + tolerance (physical calibration, not a mood), the VRChat log dir and
+/// the OSC connection (host/port/OSCQuery), and the app-level switches.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct NightSettings {
+    pub sleep: SleepConfig,
+    pub brightness: BrightnessConfig,
+    pub audio: AudioConfig,
+    pub vrchat: VrchatConfig,
+    pub osc: OscConfig,
+    pub commands: CommandsConfig,
+    pub safety_net: SafetyNetConfig,
+}
+
+impl NightSettings {
+    /// The live settings, as they are.
+    fn of(cfg: &Config) -> Self {
+        Self {
+            sleep: cfg.sleep.clone(),
+            brightness: cfg.brightness.clone(),
+            audio: cfg.audio.clone(),
+            vrchat: cfg.vrchat.clone(),
+            osc: cfg.osc.clone(),
+            commands: cfg.commands.clone(),
+            safety_net: cfg.safety_net.clone(),
+        }
+    }
+
+    /// Take the fields a profile doesn't own from the live config, so they
+    /// neither count for matching nor get clobbered on apply. (Mirrored in the
+    /// desktop app's `profiles.ts` — keep the two lists the same.)
+    fn adopt_globals(&mut self, cfg: &Config) {
+        self.sleep.detection_poses = cfg.sleep.detection_poses.clone();
+        self.sleep.detection_pose_tolerance = cfg.sleep.detection_pose_tolerance;
+        self.vrchat.log_dir = cfg.vrchat.log_dir.clone();
+        self.osc.host = cfg.osc.host.clone();
+        self.osc.port = cfg.osc.port;
+        self.osc.use_oscquery = cfg.osc.use_oscquery;
+    }
+}
+
+/// A night profile: a named snapshot of the [`NightSettings`]. Applying one
+/// copies them into the live config; the profile whose snapshot still equals
+/// the live settings is the "active" one, so an edit made afterwards honestly
+/// reads as "custom" rather than as that profile.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct NightProfile {
+    pub name: String,
+    pub icon: ProfileIcon,
+    pub settings: NightSettings,
+}
+
+impl NightProfile {
+    /// The live settings as a profile.
+    pub fn from_config(cfg: &Config, name: impl Into<String>, icon: ProfileIcon) -> Self {
+        let mut settings = NightSettings::of(cfg);
+        // Calibration data isn't the profile's: don't carry a copy around.
+        settings.sleep.detection_poses.clear();
+        Self { name: name.into(), icon, settings }
+    }
+
+    /// True when the live settings equal this profile's (globals aside).
+    pub fn matches(&self, cfg: &Config) -> bool {
+        let mut mine = self.settings.clone();
+        mine.adopt_globals(cfg);
+        mine == NightSettings::of(cfg)
+    }
+}
+
+impl Config {
+    /// Copy profile `i`'s settings into the live config (globals kept). No-op
+    /// for a bad index.
+    pub fn apply_profile(&mut self, i: usize) {
+        let Some(p) = self.profiles.get(i) else { return };
+        let mut s = p.settings.clone();
+        s.adopt_globals(self);
+        self.sleep = s.sleep;
+        self.brightness = s.brightness;
+        self.audio = s.audio;
+        self.vrchat = s.vrchat;
+        self.osc = s.osc;
+        self.commands = s.commands;
+        self.safety_net = s.safety_net;
+    }
+
+    /// The profile the live settings currently equal (the first, if several).
+    pub fn active_profile(&self) -> Option<usize> {
+        self.profiles.iter().position(|p| p.matches(self))
+    }
+}
+
 // ---- OSC ------------------------------------------------------------------
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OscConfig {
     pub host: String,
@@ -333,7 +446,7 @@ pub struct OscConfig {
     pub on_sleep: Vec<OscMessage>,
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OscMessage {
     pub address: String,
@@ -342,7 +455,7 @@ pub struct OscMessage {
     pub delay_ms: u32,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum OscArg {
     Bool(bool),
@@ -479,6 +592,7 @@ impl Default for Config {
             osc: OscConfig::default(),
             commands: CommandsConfig::default(),
             safety_net: SafetyNetConfig::default(),
+            profiles: Vec::new(),
             path: config_path(),
         }
     }
@@ -519,5 +633,50 @@ impl Config {
             },
             Err(e) => log::warn!("serialise config: {e}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profiles_snapshot_the_night_and_leave_calibration_alone() {
+        let mut cfg = Config::default();
+        cfg.vrchat.auto_accept.enabled = true;
+        cfg.brightness.on_sleep.brightness = 5;
+        cfg.audio.enabled = true;
+        cfg.sleep.detection_poses.push(SleepPose { name: "Back".into(), gravity: [0.0, 0.0, 1.0] });
+        cfg.profiles.push(NightProfile::from_config(&cfg, "Close friends", ProfileIcon::Star));
+        assert_eq!(cfg.active_profile(), Some(0));
+        assert!(cfg.profiles[0].settings.sleep.detection_poses.is_empty(), "calibration isn't stored in a profile");
+
+        // Anything in the snapshot counts: a brightness edit reads as custom…
+        cfg.brightness.on_sleep.brightness = 20;
+        assert_eq!(cfg.active_profile(), None);
+        cfg.profiles.push(NightProfile::from_config(&cfg, "Bright night", ProfileIcon::House));
+        assert_eq!(cfg.active_profile(), Some(1));
+        // …but calibration and connection settings don't.
+        cfg.sleep.detection_poses.push(SleepPose { name: "Side".into(), gravity: [1.0, 0.0, 0.0] });
+        cfg.sleep.detection_pose_tolerance = 45;
+        cfg.osc.port = 9100;
+        cfg.vrchat.log_dir = "/tmp/logs".into();
+        assert_eq!(cfg.active_profile(), Some(1));
+
+        // Applying restores the snapshot and keeps the globals.
+        cfg.apply_profile(0);
+        assert_eq!(cfg.active_profile(), Some(0));
+        assert_eq!(cfg.brightness.on_sleep.brightness, 5);
+        assert!(cfg.audio.enabled);
+        assert_eq!(cfg.sleep.detection_poses.len(), 2);
+        assert_eq!(cfg.sleep.detection_pose_tolerance, 45);
+        assert_eq!(cfg.osc.port, 9100);
+        assert_eq!(cfg.vrchat.log_dir, "/tmp/logs");
+        cfg.apply_profile(99); // out of range: nothing happens
+        assert_eq!(cfg.active_profile(), Some(0));
+
+        // Old config files (no `profiles`) still load.
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert!(old.profiles.is_empty());
     }
 }

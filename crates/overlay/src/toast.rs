@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use egui_phosphor::regular as icon;
+use nemurixr_core::SleepPhase;
 use openxr as xr;
 
 use crate::mathx;
@@ -51,6 +52,9 @@ pub enum Kind {
     Info,
     /// The boot greeting.
     Welcome,
+    /// Sleep mode changed from the dashboard (which then closes): what's now
+    /// in effect, at a glance.
+    Phase(SleepPhase),
 }
 
 impl Kind {
@@ -61,6 +65,9 @@ impl Kind {
             Kind::Status => icon::USER_CIRCLE,
             Kind::Info => icon::INFO,
             Kind::Welcome => icon::MOON_STARS,
+            Kind::Phase(SleepPhase::Awake) => icon::SUN_HORIZON,
+            Kind::Phase(SleepPhase::Prepare) => icon::MOON_STARS,
+            Kind::Phase(SleepPhase::Sleep) => icon::MOON,
         }
     }
 
@@ -70,6 +77,7 @@ impl Kind {
             Kind::Declined => egui::Color32::from_rgb(255, 140, 110),
             Kind::Status => theme::DUSK,
             Kind::Info | Kind::Welcome => theme::PRIMARY,
+            Kind::Phase(p) => theme::phase_accent(p),
         }
     }
 
@@ -77,6 +85,7 @@ impl Kind {
     fn dwell(self) -> f32 {
         match self {
             Kind::Welcome => 6.0,
+            Kind::Phase(_) => 3.5,
             _ => 4.5,
         }
     }
@@ -113,6 +122,49 @@ impl Toast {
         } else {
             Self::new(Kind::Info, text, "")
         }
+    }
+
+    /// The card shown as the dashboard closes on a sleep-mode change: what's
+    /// now in effect, from the config.
+    pub fn for_phase(phase: SleepPhase, cfg: &nemurixr_core::Config) -> Self {
+        let profile = cfg.active_profile().map(|i| cfg.profiles[i].name.clone());
+        let level = |l: &nemurixr_core::config::BrightnessLevel| format!("screen {}%", l.brightness);
+        let mut parts: Vec<String> = Vec::new();
+        let title = match phase {
+            SleepPhase::Sleep => {
+                parts.extend(profile);
+                if cfg.brightness.enabled {
+                    parts.push(level(&cfg.brightness.on_sleep));
+                }
+                if cfg.sleep.wake.enabled && cfg.sleep.wake.alarm_enabled && !cfg.sleep.wake_at.is_empty() {
+                    parts.push(format!("alarm {}", cfg.sleep.wake_at));
+                }
+                "Sleep mode on"
+            }
+            SleepPhase::Prepare => {
+                parts.extend(profile);
+                if cfg.brightness.enabled {
+                    parts.push(level(&cfg.brightness.on_prepare));
+                }
+                "Winding down"
+            }
+            SleepPhase::Awake => {
+                if cfg.brightness.enabled {
+                    parts.push(level(&cfg.brightness.on_wake));
+                }
+                "Awake"
+            }
+        };
+        let body = if parts.is_empty() {
+            match phase {
+                SleepPhase::Sleep => "Sweet dreams.".to_string(),
+                SleepPhase::Prepare => "Sleep whenever you're ready.".to_string(),
+                SleepPhase::Awake => "Welcome back.".to_string(),
+            }
+        } else {
+            parts.join("  ·  ")
+        };
+        Self::new(Kind::Phase(phase), title, body)
     }
 
     /// Full lifetime from the first frame: unfold + dwell + fold.
@@ -211,10 +263,12 @@ impl Toasts {
         Some((t.pose, queued))
     }
 
-    /// Draw the showing card into the toast panel.
-    pub fn draw(&self, ctx: &egui::Context, now: Instant, queued: usize) {
+    /// Draw the showing card into the toast panel at `opacity` (0..1) — cards
+    /// are turned well down while sleep mode is on, so a late invite doesn't
+    /// light the room.
+    pub fn draw(&self, ctx: &egui::Context, now: Instant, queued: usize, opacity: f32) {
         if let Some(t) = &self.current {
-            draw(ctx, t, now, queued);
+            draw(ctx, t, now, queued, opacity);
         }
     }
 }
@@ -232,10 +286,12 @@ const RADIUS: u8 = 20;
 /// The card: `open` scales its unfold (clip height + content alpha), `line` the
 /// accent line it unfolds from. The panel is cleared transparent, so the rounded
 /// card floats centred, with a soft shadow for depth over a game.
-fn draw(ctx: &egui::Context, t: &Toast, now: Instant, queued: usize) {
+fn draw(ctx: &egui::Context, t: &Toast, now: Instant, queued: usize, opacity: f32) {
     let (line, open, progress) = t.phases(now);
     let accent = t.kind.accent();
     let centre = ctx.screen_rect().center();
+    // Every colour goes through this, so the whole card dims as one.
+    let alpha = |c: egui::Color32, a: f32| theme::alpha(c, a * opacity);
 
     // --- layout --------------------------------------------------------------
     let text_w = MAX_W - PAD_X * 2.0 - CHIP - GAP;
@@ -243,7 +299,7 @@ fn draw(ctx: &egui::Context, t: &Toast, now: Instant, queued: usize) {
     let job = |text: &str, px: f32, color: egui::Color32, rows: usize| {
         // Hard row caps so a long world or player name can't spill past the card.
         let one_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let mut job = egui::text::LayoutJob::simple(one_line, egui::FontId::proportional(px), theme::alpha(color, text_a), text_w);
+        let mut job = egui::text::LayoutJob::simple(one_line, egui::FontId::proportional(px), alpha(color, text_a), text_w);
         job.wrap = egui::text::TextWrapping { max_width: text_w, max_rows: rows, break_anywhere: false, overflow_character: Some('…') };
         job
     };
@@ -268,15 +324,15 @@ fn draw(ctx: &egui::Context, t: &Toast, now: Instant, queued: usize) {
         let clip = egui::Rect::from_center_size(centre, egui::vec2(w + 70.0, (h + 22.0) * open));
         let p = full.with_clip_rect(clip);
         let card_a = ease_out(open);
-        p.add(egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: theme::alpha(egui::Color32::from_black_alpha(130), card_a) }.as_shape(rect, radius));
+        p.add(egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: alpha(egui::Color32::from_black_alpha(130), card_a) }.as_shape(rect, radius));
         // Fill carries a whisper of the accent; the stroke a little more.
-        p.rect_filled(rect, radius, theme::alpha(theme::mix(egui::Color32::from_rgb(22, 21, 36), accent, 0.06), card_a));
-        p.rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::alpha(theme::mix(theme::OUTLINE, accent, 0.35), card_a)), egui::StrokeKind::Inside);
+        p.rect_filled(rect, radius, alpha(theme::mix(egui::Color32::from_rgb(22, 21, 36), accent, 0.06), card_a));
+        p.rect_stroke(rect, radius, egui::Stroke::new(1.0, alpha(theme::mix(theme::OUTLINE, accent, 0.35), card_a)), egui::StrokeKind::Inside);
 
         // Tinted icon chip with the kind's glyph.
         let chip = egui::Rect::from_min_size(egui::pos2(rect.left() + PAD_X, rect.center().y - CHIP / 2.0), egui::vec2(CHIP, CHIP));
-        p.rect_filled(chip, egui::CornerRadius::same(15), theme::alpha(accent, 0.16 * card_a));
-        p.text(chip.center(), egui::Align2::CENTER_CENTER, t.kind.glyph(), egui::FontId::proportional(28.0), theme::alpha(accent, card_a));
+        p.rect_filled(chip, egui::CornerRadius::same(15), alpha(accent, 0.16 * card_a));
+        p.text(chip.center(), egui::Align2::CENTER_CENTER, t.kind.glyph(), egui::FontId::proportional(28.0), alpha(accent, card_a));
 
         let mut y = rect.center().y - text_h / 2.0;
         let x = chip.right() + GAP;
@@ -294,15 +350,15 @@ fn draw(ctx: &egui::Context, t: &Toast, now: Instant, queued: usize) {
         if half > 0.5 {
             let y = (rect.bottom() - 5.0).round();
             let bar = egui::Rect::from_min_max(egui::pos2(rect.center().x - half, y), egui::pos2(rect.center().x + half, y + 3.0));
-            p.rect_filled(bar, egui::CornerRadius::ZERO, theme::alpha(accent, 0.6 * card_a));
+            p.rect_filled(bar, egui::CornerRadius::ZERO, alpha(accent, 0.6 * card_a));
         }
 
         // More waiting: a "+N" tab on the top-right corner.
         if queued > 0 {
-            let g = ctx.fonts(|f| f.layout_no_wrap(format!("+{queued}"), egui::FontId::proportional(12.0), theme::ON_PRIMARY));
+            let g = ctx.fonts(|f| f.layout_no_wrap(format!("+{queued}"), egui::FontId::proportional(12.0), alpha(theme::ON_PRIMARY, 1.0)));
             let tab = egui::Rect::from_center_size(egui::pos2(rect.right() - 26.0, rect.top() + 1.0), g.size() + egui::vec2(14.0, 6.0));
-            p.rect_filled(tab, egui::CornerRadius::same(9), theme::alpha(accent, card_a));
-            p.galley(tab.min + egui::vec2(7.0, 3.0), g, theme::ON_PRIMARY);
+            p.rect_filled(tab, egui::CornerRadius::same(9), alpha(accent, card_a));
+            p.galley(tab.min + egui::vec2(7.0, 3.0), g, alpha(theme::ON_PRIMARY, 1.0));
         }
     }
 
@@ -311,9 +367,9 @@ fn draw(ctx: &egui::Context, t: &Toast, now: Instant, queued: usize) {
     if line > 0.001 && line_a > 0.001 {
         let half = (w / 2.0) * line;
         let seg = egui::Rect::from_center_size(centre, egui::vec2(half * 2.0, 2.5));
-        full.rect_filled(seg.expand2(egui::vec2(0.0, 5.0)), egui::CornerRadius::same(6), theme::alpha(accent, 0.18 * line_a));
-        full.rect_filled(seg, egui::CornerRadius::same(2), theme::alpha(accent, line_a));
-        full.rect_filled(seg.shrink2(egui::vec2(half * 0.55, 0.0)), egui::CornerRadius::same(2), theme::alpha(egui::Color32::WHITE, 0.6 * line_a));
+        full.rect_filled(seg.expand2(egui::vec2(0.0, 5.0)), egui::CornerRadius::same(6), alpha(accent, 0.18 * line_a));
+        full.rect_filled(seg, egui::CornerRadius::same(2), alpha(accent, line_a));
+        full.rect_filled(seg.shrink2(egui::vec2(half * 0.55, 0.0)), egui::CornerRadius::same(2), alpha(egui::Color32::WHITE, 0.6 * line_a));
     }
 }
 
@@ -355,6 +411,21 @@ mod tests {
         assert!(t.body.contains("Ask me"));
         let t = Toast::from_notice("Something else");
         assert_eq!((t.kind, t.title.as_str(), t.body.as_str()), (Kind::Info, "Something else", ""));
+    }
+
+    #[test]
+    fn phase_cards_summarise_the_config() {
+        let mut cfg = nemurixr_core::Config::default();
+        let t = Toast::for_phase(SleepPhase::Sleep, &cfg);
+        assert_eq!((t.kind, t.title.as_str(), t.body.as_str()), (Kind::Phase(SleepPhase::Sleep), "Sleep mode on", "Sweet dreams."));
+        cfg.brightness.enabled = true;
+        cfg.sleep.wake.enabled = true;
+        cfg.sleep.wake.alarm_enabled = true;
+        cfg.sleep.wake_at = "07:30".into();
+        cfg.profiles.push(nemurixr_core::config::NightProfile::from_config(&cfg, "Open house", Default::default()));
+        let t = Toast::for_phase(SleepPhase::Sleep, &cfg);
+        assert_eq!(t.body, "Open house  ·  screen 10%  ·  alarm 07:30");
+        assert_eq!(Toast::for_phase(SleepPhase::Awake, &cfg).body, "screen 100%");
     }
 
     #[test]

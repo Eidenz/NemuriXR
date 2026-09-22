@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use nemurixr_core::config::SleepPose;
+use nemurixr_core::config::{NightProfile, ProfileIcon, SleepPose};
 use nemurixr_core::{Config, SleepPhase, State};
 
 use crate::layout::{ALARM_PX, BOTTOM_PX, COUNTDOWN_PX, MAIN_PX, RAIL_PX, TOAST_PX};
@@ -104,6 +104,15 @@ fn sample_config() -> Config {
     cfg.brightness.enabled = true;
     cfg.vrchat.sleeping_pose.enabled = true;
     cfg.vrchat.join_notifications.enabled = true;
+    // Three night profiles; the live settings match the second.
+    let mut open = cfg.clone();
+    open.vrchat.auto_accept.enabled = true;
+    open.vrchat.status_automations.enabled = true;
+    cfg.profiles.push(NightProfile::from_config(&open, "Open house", ProfileIcon::House));
+    cfg.profiles.push(NightProfile::from_config(&cfg, "Close friends", ProfileIcon::Star));
+    let mut solo = cfg.clone();
+    solo.vrchat.join_notifications.enabled = false;
+    cfg.profiles.push(NightProfile::from_config(&solo, "Solo night", ProfileIcon::Moon));
     cfg
 }
 
@@ -129,10 +138,21 @@ pub fn run(dir: &Path) -> Result<()> {
         hour: u32,
         /// Laser position on the main panel (points), to show a hover state.
         pointer: Option<egui::Pos2>,
+        /// Night profiles: as sampled (the live settings match one), edited so
+        /// none matches, or none saved at all.
+        profiles: Profiles,
     }
-    let base = Case { name: "", page: Page::Home, phase: SleepPhase::Awake, connected: true, in_world: true, capture: None, poses: true, hour: 22, pointer: None };
+    #[derive(Clone, Copy)]
+    enum Profiles {
+        Matching,
+        Custom,
+        None,
+    }
+    let base = Case { name: "", page: Page::Home, phase: SleepPhase::Awake, connected: true, in_world: true, capture: None, poses: true, hour: 22, pointer: None, profiles: Profiles::Matching };
     let cases = [
         Case { name: "home-awake", ..base },
+        Case { name: "home-awake-custom", profiles: Profiles::Custom, ..base },
+        Case { name: "home-awake-no-profiles", profiles: Profiles::None, ..base },
         Case { name: "home-awake-hover", pointer: Some(egui::pos2(420.0, 170.0)), ..base },
         Case { name: "home-prepare", phase: SleepPhase::Prepare, hour: 23, ..base },
         Case { name: "home-sleep", phase: SleepPhase::Sleep, hour: 2, ..base },
@@ -150,6 +170,11 @@ pub fn run(dir: &Path) -> Result<()> {
         let mut cfg = sample_config();
         if !c.poses {
             cfg.sleep.detection_poses.clear();
+        }
+        match c.profiles {
+            Profiles::Matching => {}
+            Profiles::Custom => cfg.vrchat.auto_accept.max_players = 3,
+            Profiles::None => cfg.profiles.clear(),
         }
         let clock = format!("{:02}:41", c.hour);
         let snap = Snapshot { phase: c.phase, connected: c.connected, clock: &clock, hour: c.hour, state: &state, capture: c.capture, fade_in: 0.0, alpha: 240 };
@@ -201,13 +226,26 @@ pub fn run(dir: &Path) -> Result<()> {
     // --- toasts, through their unfold ----------------------------------------------
     let pose = openxr::Posef::IDENTITY;
     type Frames = &'static [(&'static str, f32)];
-    let cases: [(&str, Toast, usize, Frames); 5] = [
+    let cases: [(&str, Toast, usize, Frames); 7] = [
         ("toast-welcome", Toast::new(Kind::Welcome, "NemuriXR is ready", "Double-tap A on your right controller to open the menu"), 0, &[("line", 0.07), ("opening", 0.2), ("open", 1.6), ("folding", 6.45)]),
         ("toast-accepted", Toast::from_notice("Accepted invite from Nyx"), 0, &[("open", 1.6)]),
         ("toast-accepted-queued", Toast::from_notice("Accepted invite from Nyx"), 2, &[("open", 1.0)]),
         ("toast-declined", Toast::from_notice("Declined invite from a_rather_long_player_name_that_keeps_going_and_going"), 0, &[("open", 1.6)]),
         ("toast-status", Toast::from_notice("Status → ask me"), 0, &[("open", 1.6)]),
+        ("toast-sleep", Toast::for_phase(SleepPhase::Sleep, &sample_config()), 0, &[("open", 1.6)]),
+        ("toast-awake", Toast::for_phase(SleepPhase::Awake, &sample_config()), 0, &[("open", 1.6)]),
     ];
+    // The same card at the sleep-mode dim.
+    {
+        let mut toasts = Toasts::new();
+        toasts.push(Toast::from_notice("Accepted invite from Nyx"));
+        let start = Instant::now();
+        toasts.tick(start, Some(&pose));
+        let now = start + Duration::from_secs_f32(1.6);
+        toasts.update(now, None);
+        let layer = sh.shoot(TOAST_PX, None, |ctx| toasts.draw(ctx, now, 0, 0.4));
+        save("toast-accepted-asleep", &layer)?;
+    }
     for (name, toast, extra, frames) in cases {
         let mut toasts = Toasts::new();
         toasts.push(toast);
@@ -219,7 +257,7 @@ pub fn run(dir: &Path) -> Result<()> {
         for (suffix, secs) in frames {
             let now = start + Duration::from_secs_f32(*secs);
             let queued = toasts.update(now, None).map_or(0, |(_, q)| q);
-            let layer = sh.shoot(TOAST_PX, None, |ctx| toasts.draw(ctx, now, queued));
+            let layer = sh.shoot(TOAST_PX, None, |ctx| toasts.draw(ctx, now, queued, 1.0));
             save(&format!("{name}-{suffix}"), &layer)?;
         }
     }

@@ -128,6 +128,23 @@ export interface SafetyNetConfig {
   mute_ingame: boolean;
   mute_device: boolean;
 }
+export type ProfileIcon = "house" | "users" | "star" | "heart" | "lock" | "moon";
+/** Everything a night profile snapshots (see `profiles.ts` for what's left out). */
+export interface NightSettings {
+  sleep: SleepConfig;
+  brightness: BrightnessConfig;
+  audio: AudioConfig;
+  vrchat: VrchatConfig;
+  osc: OscConfig;
+  commands: CommandsConfig;
+  safety_net: SafetyNetConfig;
+}
+/** A night profile: a named snapshot of the settings that change night to night. */
+export interface NightProfile {
+  name: string;
+  icon: ProfileIcon;
+  settings: NightSettings;
+}
 export interface Config {
   block_game_input: boolean;
   auto_launch_overlay: boolean;
@@ -138,6 +155,7 @@ export interface Config {
   osc: OscConfig;
   commands: CommandsConfig;
   safety_net: SafetyNetConfig;
+  profiles: NightProfile[];
 }
 
 export type LoginOutcome =
