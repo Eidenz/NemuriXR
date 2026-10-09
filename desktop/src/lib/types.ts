@@ -148,6 +148,8 @@ export interface NightProfile {
 export interface Config {
   block_game_input: boolean;
   auto_launch_overlay: boolean;
+  close_to_tray: boolean;
+  start_minimized: boolean; // only honoured while close_to_tray is on
   sleep: SleepConfig;
   brightness: BrightnessConfig;
   audio: AudioConfig;

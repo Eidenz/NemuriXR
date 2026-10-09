@@ -25,7 +25,7 @@ pub fn build_countdown(ctx: &egui::Context, secs: u32, frac: f32, alpha: u8) {
         let p = ui.painter();
         let a = alpha as f32 / 255.0;
         w::gradient_rect(p, rect, 30.0, theme::alpha(Color32::from_rgb(40, 32, 84), a), theme::alpha(Color32::from_rgb(19, 17, 36), a));
-        p.rect_stroke(rect, CornerRadius::same(30), Stroke::new(1.0, theme::alpha(theme::PRIMARY, 0.35)), StrokeKind::Inside);
+        p.rect_stroke(rect, CornerRadius::same(30), Stroke::new(1.0f32, theme::alpha(theme::PRIMARY, 0.35)), StrokeKind::Inside);
 
         // The ring drains as the seconds run out.
         let c = Pos2::new(rect.left() + 118.0, rect.center().y);
@@ -60,13 +60,13 @@ pub fn build_alarm(ctx: &egui::Context, clock: &str, alpha: u8) -> bool {
         let p = ui.painter().with_clip_rect(rect);
         let a = alpha as f32 / 255.0;
         w::gradient_rect(&p, rect, 32.0, theme::alpha(Color32::from_rgb(92, 56, 74), a), theme::alpha(Color32::from_rgb(24, 19, 36), a));
-        p.rect_stroke(rect, CornerRadius::same(32), Stroke::new(1.0, theme::alpha(theme::DAY, 0.40)), StrokeKind::Inside);
+        p.rect_stroke(rect, CornerRadius::same(32), Stroke::new(1.0f32, theme::alpha(theme::DAY, 0.40)), StrokeKind::Inside);
 
         // Rings pulse out of the bell while it rings.
         let c = Pos2::new(rect.center().x, rect.top() + 84.0);
         for k in 0..3 {
             let t = (time * 0.55 + k as f32 / 3.0).fract();
-            p.circle_stroke(c, 34.0 + t * 58.0, Stroke::new(2.5, theme::alpha(theme::DAY, (1.0 - t).powi(2) * 0.55)));
+            p.circle_stroke(c, 34.0 + t * 58.0, Stroke::new(2.5f32, theme::alpha(theme::DAY, (1.0 - t).powi(2) * 0.55)));
         }
         p.circle_filled(c, 40.0, theme::alpha(theme::DAY, 0.18));
         // The bell rocks a few degrees either way.

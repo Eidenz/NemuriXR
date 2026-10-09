@@ -15,6 +15,11 @@ pub struct Config {
     pub block_game_input: bool,
     /// Auto-launch the in-headset overlay when a Monado VR session starts.
     pub auto_launch_overlay: bool,
+    /// Closing the desktop window hides it to the tray (automations keep
+    /// running); off = closing quits.
+    pub close_to_tray: bool,
+    /// Start hidden in the tray. Only honoured while `close_to_tray` is on.
+    pub start_minimized: bool,
     pub sleep: SleepConfig,
     pub brightness: BrightnessConfig,
     pub audio: AudioConfig,
@@ -585,6 +590,8 @@ impl Default for Config {
         Self {
             block_game_input: true,
             auto_launch_overlay: true,
+            close_to_tray: true,
+            start_minimized: false,
             sleep: SleepConfig::default(),
             brightness: BrightnessConfig::default(),
             audio: AudioConfig::default(),

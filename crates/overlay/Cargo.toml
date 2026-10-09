@@ -16,7 +16,7 @@ log.workspace = true
 serde_json.workspace = true
 
 # VR / graphics — versions match monado-frame / WayVR (proven on this Monado/AMD setup).
-openxr = { version = "0.21", features = ["linked"] }
+openxr = { version = "0.21", features = ["static"] }
 ash = "0.38"
 gpu-allocator = "0.27"
 egui = "0.31"

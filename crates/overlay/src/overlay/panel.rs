@@ -37,7 +37,7 @@ pub fn draw_cursor(ctx: &egui::Context, pos: egui::Pos2, down: bool) {
     let r = 6.0 - 2.0 * t;
     painter.circle_filled(pos, r + 7.0, theme::alpha(theme::PRIMARY, 0.16 + 0.10 * t));
     painter.circle_filled(pos, r, egui::Color32::WHITE);
-    painter.circle_stroke(pos, r, egui::Stroke::new(2.0, theme::PRIMARY));
+    painter.circle_stroke(pos, r, egui::Stroke::new(2.0f32, theme::PRIMARY));
 }
 
 pub struct Panel {

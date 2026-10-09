@@ -362,6 +362,15 @@ impl Engine {
         self.config.auto_launch_overlay
     }
 
+    fn close_to_tray(&self) -> bool {
+        self.config.close_to_tray
+    }
+
+    /// Start minimized needs the tray to come back from, so it follows close-to-tray.
+    fn start_minimized(&self) -> bool {
+        self.config.close_to_tray && self.config.start_minimized
+    }
+
     pub(crate) fn set_vrchat(&mut self, world: Option<String>, instance: Option<String>, player_count: u32) {
         self.state.vrchat_world = world;
         self.vrchat_instance = instance;
@@ -755,14 +764,25 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+
+            // The window starts hidden; show it unless we start in the tray.
+            if !app.state::<Shared>().lock().unwrap().start_minimized() {
+                show_main(app.handle());
+            }
             Ok(())
         })
-        // Closing the window hides it to the tray (the engine keeps running);
-        // full quit is via the tray's Quit item.
+        // With close-to-tray on, closing the window hides it to the tray (the
+        // engine keeps running) and full quit is via the tray's Quit item.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                let app = window.app_handle();
+                if app.state::<Shared>().lock().unwrap().close_to_tray() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    overlay_launcher::kill(&app.state::<OverlayChild>());
+                    app.exit(0);
+                }
             }
         })
         .run(tauri::generate_context!())

@@ -143,7 +143,7 @@ pub fn section_label(ui: &mut egui::Ui, text: &str) {
 pub fn card<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::default()
         .fill(theme::SURFACE_CONTAINER)
-        .stroke(Stroke::new(1.0, theme::alpha(Color32::WHITE, 0.05)))
+        .stroke(Stroke::new(1.0f32, theme::alpha(Color32::WHITE, 0.05)))
         .corner_radius(18)
         .inner_margin(egui::Margin::symmetric(18, 12))
         .show(ui, |ui| {
@@ -156,7 +156,7 @@ pub fn card<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> 
 /// A faint full-width separator between rows in a card.
 pub fn divider(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, theme::alpha(Color32::WHITE, 0.07)));
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0f32, theme::alpha(Color32::WHITE, 0.07)));
 }
 
 // --- controls -------------------------------------------------------------------
@@ -203,7 +203,7 @@ pub fn toggle_tile(ui: &mut egui::Ui, size: egui::Vec2, glyph: &str, title: &str
     let base = theme::mix(theme::SURFACE_CONTAINER, theme::HOVER, h * 0.55);
     p.rect_filled(rect, radius, theme::mix(base, theme::PRIMARY_DEEP, 0.30 * lit));
     let rim = theme::mix(theme::alpha(Color32::WHITE, 0.05), theme::alpha(theme::PRIMARY, 0.55), lit);
-    p.rect_stroke(rect, radius, Stroke::new(1.0, rim), StrokeKind::Inside);
+    p.rect_stroke(rect, radius, Stroke::new(1.0f32, rim), StrokeKind::Inside);
 
     let pad = 16.0;
     let chip = Rect::from_min_size(rect.min + egui::vec2(pad, pad), egui::vec2(42.0, 42.0));
@@ -274,7 +274,7 @@ pub fn wide_button(ui: &mut egui::Ui, size: egui::Vec2, glyph: &str, label: &str
     };
     p.rect_filled(rect, radius, theme::alpha(fill, dim.max(0.6)));
     if rim != Color32::TRANSPARENT {
-        p.rect_stroke(rect, radius, Stroke::new(1.0, rim), StrokeKind::Inside);
+        p.rect_stroke(rect, radius, Stroke::new(1.0f32, rim), StrokeKind::Inside);
     }
     let x = rect.left() + 22.0;
     p.text(Pos2::new(x + 12.0, rect.center().y), Align2::CENTER_CENTER, glyph, FontId::proportional(25.0), theme::alpha(glyph_fg, dim));
@@ -296,7 +296,7 @@ pub fn status_tile(ui: &mut egui::Ui, size: egui::Vec2, glyph: &str, label: &str
     let p = ui.painter();
     let radius = CornerRadius::same(16);
     p.rect_filled(rect, radius, theme::SURFACE_CONTAINER);
-    p.rect_stroke(rect, radius, Stroke::new(1.0, theme::alpha(Color32::WHITE, 0.05)), StrokeKind::Inside);
+    p.rect_stroke(rect, radius, Stroke::new(1.0f32, theme::alpha(Color32::WHITE, 0.05)), StrokeKind::Inside);
     let chip = Rect::from_min_size(Pos2::new(rect.left() + 14.0, rect.center().y - 21.0), egui::vec2(42.0, 42.0));
     icon_chip(p, chip, glyph, accent.unwrap_or(theme::ON_SURFACE_VAR), if accent.is_some() { 1.0 } else { 0.0 });
     let tx = chip.right() + 12.0;
@@ -346,7 +346,7 @@ pub fn choice_chip(ui: &mut egui::Ui, glyph: &str, label: &str, selected: bool, 
     let fill = theme::mix(theme::mix(theme::SURFACE_CONTAINER_HIGH, theme::HOVER, h), theme::PRIMARY, on);
     p.rect_filled(rect, radius, theme::alpha(fill, dim));
     let rim = theme::mix(theme::alpha(Color32::WHITE, 0.06), theme::alpha(theme::PRIMARY, 0.0), on);
-    p.rect_stroke(rect, radius, Stroke::new(1.0, rim), StrokeKind::Inside);
+    p.rect_stroke(rect, radius, Stroke::new(1.0f32, rim), StrokeKind::Inside);
     let fg = theme::alpha(theme::mix(theme::mix(theme::ON_SURFACE, Color32::WHITE, h), theme::ON_PRIMARY, on), dim);
     p.text(Pos2::new(rect.left() + 24.0, rect.center().y), Align2::CENTER_CENTER, glyph, FontId::proportional(19.0), fg);
     let g = fit_text(ui, label, 15.0, fg, max_w - 58.0);

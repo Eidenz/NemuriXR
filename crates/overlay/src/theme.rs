@@ -62,19 +62,19 @@ pub fn apply_style(ctx: &egui::Context) {
     v.extreme_bg_color = SURFACE_DIM;
     v.override_text_color = Some(ON_SURFACE);
     v.selection.bg_fill = PRIMARY_DEEP;
-    v.selection.stroke = Stroke::new(1.0, PRIMARY);
+    v.selection.stroke = Stroke::new(1.0f32, PRIMARY);
     v.hyperlink_color = PRIMARY;
     v.widgets.noninteractive.bg_fill = SURFACE;
     v.widgets.inactive.bg_fill = SURFACE_CONTAINER_HIGH;
     v.widgets.inactive.weak_bg_fill = SURFACE_CONTAINER_HIGH;
     v.widgets.hovered.bg_fill = HOVER;
     v.widgets.hovered.weak_bg_fill = HOVER;
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0f32, Color32::WHITE);
     v.widgets.active.bg_fill = PRIMARY;
     v.widgets.active.weak_bg_fill = PRIMARY;
     // NOTE: `RichText::strong()` takes this colour, so a strong label without an
     // explicit `.color(..)` renders in ink — always colour headings explicitly.
-    v.widgets.active.fg_stroke = Stroke::new(1.0, ON_PRIMARY);
+    v.widgets.active.fg_stroke = Stroke::new(1.0f32, ON_PRIMARY);
     for w in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,

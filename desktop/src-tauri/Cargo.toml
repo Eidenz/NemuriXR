@@ -1,6 +1,6 @@
 [package]
 name = "nemurixr-desktop"
-version = "1.0.0"
+version = "1.0.1"
 description = "NemuriXR desktop configuration app"
 authors = ["Eidenz"]
 edition = "2021"
