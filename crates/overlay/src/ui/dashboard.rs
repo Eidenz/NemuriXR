@@ -95,7 +95,7 @@ fn surface(alpha: u8, c: Color32) -> Color32 {
 fn shell(alpha: u8, fill: Color32, radius: u8, margin: egui::Margin) -> egui::Frame {
     egui::Frame::default()
         .fill(surface(alpha, fill))
-        .stroke(Stroke::new(1.0, theme::alpha(Color32::WHITE, 0.07)))
+        .stroke(Stroke::new(1.0f32, theme::alpha(Color32::WHITE, 0.07)))
         .corner_radius(radius)
         .outer_margin(2)
         .inner_margin(margin)
@@ -228,7 +228,7 @@ fn sleep_hero(ui: &mut egui::Ui, phase: SleepPhase, enabled: bool) -> bool {
     let p = ui.painter().with_clip_rect(rect);
     let lift = |c: Color32| theme::alpha(theme::mix(c, Color32::WHITE, h * 0.07), dim);
     w::gradient_rect(&p, rect, 24.0, lift(top), lift(bottom));
-    p.rect_stroke(rect, CornerRadius::same(24), Stroke::new(1.0, theme::alpha(Color32::WHITE, 0.10 + 0.10 * h)), StrokeKind::Inside);
+    p.rect_stroke(rect, CornerRadius::same(24), Stroke::new(1.0f32, theme::alpha(Color32::WHITE, 0.10 + 0.10 * h)), StrokeKind::Inside);
 
     // Stars come out as the night deepens (a fixed sky, each twinkling on its own).
     let night = (t / 2.0).clamp(0.0, 1.0) * dim;
@@ -280,7 +280,7 @@ fn sleep_hero(ui: &mut egui::Ui, phase: SleepPhase, enabled: bool) -> bool {
         let g = ui.fonts(|f| f.layout_no_wrap(format!("{pg}  {pl}"), FontId::proportional(16.0), Color32::WHITE));
         let pill = Rect::from_center_size(Pos2::new(rect.right() - 30.0 - (g.size().x + 36.0) / 2.0, rect.center().y), g.size() + egui::vec2(36.0, 22.0));
         p.rect_filled(pill, CornerRadius::same((pill.height() / 2.0) as u8), theme::alpha(Color32::WHITE, 0.13 + 0.12 * h));
-        p.rect_stroke(pill, CornerRadius::same((pill.height() / 2.0) as u8), Stroke::new(1.0, theme::alpha(Color32::WHITE, 0.18)), StrokeKind::Inside);
+        p.rect_stroke(pill, CornerRadius::same((pill.height() / 2.0) as u8), Stroke::new(1.0f32, theme::alpha(Color32::WHITE, 0.18)), StrokeKind::Inside);
         p.galley(pill.min + egui::vec2(18.0, 11.0), g, Color32::WHITE);
     }
     resp.clicked()
@@ -289,7 +289,7 @@ fn sleep_hero(ui: &mut egui::Ui, phase: SleepPhase, enabled: bool) -> bool {
 fn offline_card(ui: &mut egui::Ui) {
     egui::Frame::default()
         .fill(theme::alpha(theme::WARN, 0.08))
-        .stroke(Stroke::new(1.0, theme::alpha(theme::WARN, 0.35)))
+        .stroke(Stroke::new(1.0f32, theme::alpha(theme::WARN, 0.35)))
         .corner_radius(18)
         .inner_margin(egui::Margin::symmetric(20, 18))
         .show(ui, |ui| {
@@ -567,7 +567,7 @@ pub fn build_rail(ctx: &egui::Context, st: &mut UiState, snap: &Snapshot) {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(52.0, 46.0), Sense::hover());
                 ui.painter().text(rect.center(), Align2::CENTER_CENTER, icons::MOON_STARS, FontId::proportional(30.0), theme::PRIMARY);
                 let (line, _) = ui.allocate_exact_size(egui::vec2(30.0, 9.0), Sense::hover());
-                ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1.0, theme::alpha(Color32::WHITE, 0.10)));
+                ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1.0f32, theme::alpha(Color32::WHITE, 0.10)));
 
                 for (glyph, page) in [(icons::HOUSE, Page::Home), (icons::SLIDERS_HORIZONTAL, Page::Automations), (icons::PERSON_SIMPLE_TAI_CHI, Page::Detection)] {
                     if w::icon_button(ui, 54.0, glyph, st.page == page).clicked() {

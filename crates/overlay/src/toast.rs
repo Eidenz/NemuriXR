@@ -327,7 +327,7 @@ fn draw(ctx: &egui::Context, t: &Toast, now: Instant, queued: usize, opacity: f3
         p.add(egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: alpha(egui::Color32::from_black_alpha(130), card_a) }.as_shape(rect, radius));
         // Fill carries a whisper of the accent; the stroke a little more.
         p.rect_filled(rect, radius, alpha(theme::mix(egui::Color32::from_rgb(22, 21, 36), accent, 0.06), card_a));
-        p.rect_stroke(rect, radius, egui::Stroke::new(1.0, alpha(theme::mix(theme::OUTLINE, accent, 0.35), card_a)), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, radius, egui::Stroke::new(1.0f32, alpha(theme::mix(theme::OUTLINE, accent, 0.35), card_a)), egui::StrokeKind::Inside);
 
         // Tinted icon chip with the kind's glyph.
         let chip = egui::Rect::from_min_size(egui::pos2(rect.left() + PAD_X, rect.center().y - CHIP / 2.0), egui::vec2(CHIP, CHIP));
