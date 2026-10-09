@@ -137,6 +137,23 @@
         </div>
         <Toggle bind:checked={app.config.block_game_input} label="Block game input" onchange={save} />
       </div>
+      <div class="row">
+        <div class="txt">
+          <span class="t">Close to tray</span>
+          <span class="d">Closing the window keeps NemuriXR running in the system tray so your automations keep working. When off, closing the window quits.</span>
+        </div>
+        <Toggle bind:checked={app.config.close_to_tray} label="Close to tray" onchange={save} />
+      </div>
+      <!-- Starting minimized needs the tray to reopen the window from. -->
+      {#if app.config.close_to_tray}
+        <div class="row">
+          <div class="txt">
+            <span class="t">Start minimized</span>
+            <span class="d">Launch straight into the tray without opening the window</span>
+          </div>
+          <Toggle bind:checked={app.config.start_minimized} label="Start minimized" onchange={save} />
+        </div>
+      {/if}
     </div>
   </GlassCard>
 
